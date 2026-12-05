@@ -700,7 +700,7 @@ impl Editor {
             let prim_pw_label = container(text("Password").size(13)).padding(iced::padding::left(5)); //text(format!("{}", "Password".to_string())).size(13);
             let prim_pw_input = row![
                 password_input_field(
-                    "First",
+                    "",
                     &self.first,
                     "input1",
                     !self.is_password_visible,
@@ -720,7 +720,7 @@ impl Editor {
         let controls_secondary_pw = {
             let second_pw_label = container(text("Confirm Password").size(13)).padding(iced::padding::left(5)); //text(format!("{}", "Confirm Password".to_string())).size(13);
             let second_pw_input = password_input_field(
-                "Second",
+                "",
                 &self.second,
                 "input2",
                 !self.is_password_visible,
