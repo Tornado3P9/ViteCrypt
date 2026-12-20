@@ -4,7 +4,8 @@ use crate::errors::{CryptoError, Error};
 
 use constants::{GOOD_PASSWORD_LEN, KEY_LEN, MIN_MNEMONIC_WORDS, NONCE_LEN, SALT_LEN};
 
-use std::io;
+// use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,6 +27,101 @@ use zeroize::Zeroize;
 use image::{ImageBuffer, Luma, imageops::FilterType};
 use qrcodegen::{QrCode, QrCodeEcc};
 use rqrr;
+
+
+// -----------------------------------------------------------------------------
+// Compression Function as optional step before encryption
+// -----------------------------------------------------------------------------
+
+const RAW: u8 = 0; // Format tag indicating that the payload is stored without compression.
+const ZSTD: u8 = 1; // Format tag indicating that the payload is compressed with Zstandard.
+
+/// Compresses `plaintext` when doing so reduces its size, then prefixes the
+/// payload with a one-byte format tag.
+///
+/// The returned byte sequence has this layout:
+///
+/// ```text
+/// format_tag || payload
+/// ```
+///
+/// The payload is either the original plaintext (`RAW`) or its Zstandard
+/// representation (`ZSTD`). Returns an I/O error if compression fails.
+pub fn pack_before_encrypt(plaintext: &[u8]) -> io::Result<Vec<u8>> {
+    let compressed = zstd::encode_all(plaintext, 3)?;
+
+    let (flag, payload) = if compressed.len() < plaintext.len() {
+        (ZSTD, compressed)
+    } else {
+        (RAW, plaintext.to_vec())
+    };
+
+    let mut packed = Vec::with_capacity(1 + payload.len());
+    packed.push(flag);
+    packed.extend_from_slice(&payload);
+    Ok(packed)
+}
+
+const MAX_PACKED_BYTES: usize = 64 * 1024; // Maximum size, in bytes, accepted for packed data before decompression.
+const MAX_PLAINTEXT_BYTES: usize = 1024 * 1024; // Maximum size, in bytes, accepted for the plaintext after unpacking.
+
+/// Validates and unpacks data produced by [`pack_before_encrypt`].
+///
+/// Rejects packed input larger than [`MAX_PACKED_BYTES`], missing or unknown
+/// format tags, raw payloads larger than [`MAX_PLAINTEXT_BYTES`], and
+/// decompressed output that exceeds that limit. For Zstandard payloads, reads
+/// at most one byte beyond the plaintext limit so oversized output can be
+/// detected without collecting the full decompressed result.
+///
+/// Returns the original plaintext on success.
+pub fn unpack_after_decrypt(packed: &[u8]) -> io::Result<Vec<u8>> {
+    if packed.len() > MAX_PACKED_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "packed data exceeds size limit",
+        ));
+    }
+
+    let (&flag, payload) = packed
+        .split_first()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing data flag"))?;
+
+    match flag {
+        RAW => {
+            if payload.len() > MAX_PLAINTEXT_BYTES {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "plaintext exceeds size limit",
+                ));
+            }
+            Ok(payload.to_vec())
+        }
+
+        ZSTD => {
+            let decoder = zstd::stream::read::Decoder::new(payload)?;
+
+            // Read at most one byte past the allowed size, so oversized output
+            // can be detected without collecting all of it.
+            let mut limited = decoder.take((MAX_PLAINTEXT_BYTES + 1) as u64);
+            let mut output = Vec::with_capacity(MAX_PLAINTEXT_BYTES.min(64 * 1024));
+            limited.read_to_end(&mut output)?;
+
+            if output.len() > MAX_PLAINTEXT_BYTES {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "decompressed plaintext exceeds size limit",
+                ));
+            }
+
+            Ok(output)
+        }
+
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "unknown data format flag",
+        )),
+    }
+}
 
 
 // -----------------------------------------------------------------------------

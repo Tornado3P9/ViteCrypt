@@ -2,7 +2,8 @@ A new release of **[ViteCrypt](https://github.com/Tornado3P9/ViteCrypt)**.
 
 ## Changes
 
-- Linux releases are now explicitly built on Ubuntu 24.04 to improve compatibility with older glibc versions.
+- Added optional compression before encryption. Encryption may take slightly longer because the data is compressed first.
+- Removed redundant password input placeholders. 
 
 ## Installation
 

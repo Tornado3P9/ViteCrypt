@@ -24,7 +24,7 @@ use functions::{
     find_in_editor_content, gen_random_pass, generate_passphrase, is_mnemonic_passphrase,
     is_strong_passphrase, load_wordlist, lupe_icon, new_icon, open_icon, password_input_field,
     paste_icon, pick_file, pick_qr_image, qrcode_open_icon, qrcode_save_icon, save_file, save_icon,
-    save_qr_image,
+    save_qr_image, pack_before_encrypt, unpack_after_decrypt, 
 };
 
 use qrcodegen::QrCodeEcc;
@@ -352,14 +352,22 @@ impl Editor {
             }
             Message::Encrypt => {
                 let text: String = self.content.text();
-                let text_as_bytes: &[u8] = text.as_bytes();
                 let password1: String = self.first.clone();
+
                 if password1.trim().is_empty() {
                     eprintln!("Error: first password is empty or only contains spaces");
                     return Task::none();
                 }
 
-                match encrypt(&password1, text_as_bytes) {
+                let packed_text_as_bytes = match pack_before_encrypt(text.as_bytes()) {
+                    Ok(bytes) => bytes,
+                    Err(e) => {
+                        eprintln!("Packing failed: {e}");
+                        return Task::none();
+                    }
+                };
+
+                match encrypt(&password1, &packed_text_as_bytes) {
                     Ok(encrypted_blob) => {
                         println!("Encryption successful!");
 
@@ -395,18 +403,44 @@ impl Editor {
                     }
                 };
 
-                match decrypt(&password1, &encrypted_blob) {
-                    Ok(decrypted_cleartext) => {
-                        println!("Decryption successful!");
-                        // println!("Decrypted data: {}", String::from_utf8_lossy(&decrypted_cleartext));
-                        let cleartext: String =
-                            String::from_utf8_lossy(&decrypted_cleartext).into_owned();
+                // match decrypt(&password1, &encrypted_blob) {
+                //     Ok(decrypted_cleartext) => {
+                //         println!("Decryption successful!");
+                //         // println!("Decrypted data: {}", String::from_utf8_lossy(&decrypted_cleartext));
+                //         let cleartext: String =
+                //             String::from_utf8_lossy(&decrypted_cleartext).into_owned();
+                //
+                //         self.content = text_editor::Content::with_text(&cleartext);
+                //         self.is_dirty = true;
+                //     }
+                //     Err(e) => {
+                //         eprintln!("Decryption failed: {:?}", e);
+                //     }
+                // }
 
-                        self.content = text_editor::Content::with_text(&cleartext);
-                        self.is_dirty = true;
+                match decrypt(&password1, &encrypted_blob) {
+                    Ok(packed_bytes) => {
+                        let plaintext_bytes = match unpack_after_decrypt(&packed_bytes) {
+                            Ok(bytes) => bytes,
+                            Err(e) => {
+                                eprintln!("Unpacking failed: {e}");
+                                return Task::none();
+                            }
+                        };
+
+                        match String::from_utf8(plaintext_bytes) {
+                            Ok(cleartext) => {
+                                println!("Decryption successful!");
+                                self.content = text_editor::Content::with_text(&cleartext);
+                                self.is_dirty = true;
+                            }
+                            Err(e) => {
+                                eprintln!("Decrypted data is not valid UTF-8: {e}");
+                            }
+                        }
                     }
                     Err(e) => {
-                        eprintln!("Decryption failed: {:?}", e);
+                        eprintln!("Decryption failed: {e:?}");
                     }
                 }
 
@@ -669,7 +703,7 @@ impl Editor {
         // contains the main controls elements )
         // in the left container
         let controls_title_bar = {
-            let controls_title = text("v1.2").size(15); //text("Controls").size(15);
+            let controls_title = text("v1.3").size(15); //text("Controls").size(15);
             row![controls_title, space::horizontal()]
         }; // Space::new(Length::Fill, Length::Units(0))
 
