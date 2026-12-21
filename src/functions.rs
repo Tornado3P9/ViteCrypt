@@ -409,9 +409,9 @@ pub fn action(
 /// Returns the appropriate eye icon for the current password visibility state.
 pub fn eye_icon<'a>(visible: bool) -> Element<'a, Message> {
     if visible {
-        icon('\u{E804}')
-    } else {
         icon('\u{E805}')
+    } else {
+        icon('\u{E806}')
     }
 }
 
@@ -428,6 +428,11 @@ pub fn open_icon<'a>() -> Element<'a, Message> {
 /// Returns the icon used for saving a document.
 pub fn save_icon<'a>() -> Element<'a, Message> {
     icon('\u{E803}')
+}
+
+/// Returns the icon used for saving as a different document.
+pub fn save_as_icon<'a>() -> Element<'a, Message> {
+    icon('\u{E804}')
 }
 
 /// Returns the icon used for opening/reading a QR code
@@ -460,20 +465,8 @@ fn icon<'a, Message>(codepoint: char) -> Element<'a, Message> {
 
 /// Returns the icon used for the texteditor search bar
 pub fn lupe_icon<'a>() -> Element<'a, Message> {
-    icon_b('\u{E80C}')
+    icon_b('\u{E807}')
 }
-
-// fn select_icon<'a>() -> Element<'a, Message> {
-//     icon_b('\u{E80E}')
-// }
-
-// fn replace_next_icon<'a>() -> Element<'a, Message> {
-//     icon_b('\u{E806}')
-// }
-
-// fn replace_all_icon<'a>() -> Element<'a, Message> {
-//     icon_b('\u{E808}')
-// }
 
 /// Creates a text element using the application's icon font but using font size 16.
 fn icon_b<'a, Message>(codepoint: char) -> Element<'a, Message> {

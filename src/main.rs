@@ -24,7 +24,7 @@ use functions::{
     find_in_editor_content, gen_random_pass, generate_passphrase, is_mnemonic_passphrase,
     is_strong_passphrase, load_wordlist, lupe_icon, new_icon, open_icon, password_input_field,
     paste_icon, pick_file, pick_qr_image, qrcode_open_icon, qrcode_save_icon, save_file, save_icon,
-    save_qr_image, pack_before_encrypt, unpack_after_decrypt, 
+    save_as_icon, save_qr_image, pack_before_encrypt, unpack_after_decrypt, 
 };
 
 use qrcodegen::QrCodeEcc;
@@ -872,8 +872,8 @@ impl Editor {
                 self.is_dirty.then_some(Message::Save)
             ),
             action(
-                save_icon(), // temporarily using Save icon for Save_As
-                "Save As...".to_string(),
+                save_as_icon(), // temporarily using Save icon for Save_As
+                "Save file as...".to_string(),
                 Some(Message::SaveAs),
             ),
             action(

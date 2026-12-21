@@ -4,6 +4,7 @@ A new release of **[ViteCrypt](https://github.com/Tornado3P9/ViteCrypt)**.
 
 - Added optional compression before encryption. Encryption may take slightly longer because the data is compressed first.
 - Removed redundant password input placeholders. 
+- Added Save As button
 
 ## Installation
 
