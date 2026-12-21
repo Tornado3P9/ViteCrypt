@@ -94,6 +94,7 @@ enum Message {
     Open,
     FileOpened(Result<(PathBuf, Arc<String>), Error>),
     Save,
+    SaveAs,
     FileSaved(Result<PathBuf, Error>),
     QRCodeSave,
     QRCodeSaved(Result<PathBuf, Error>),
@@ -224,6 +225,10 @@ impl Editor {
 
                 Task::perform(save_file(self.path.clone(), text), Message::FileSaved)
             }
+            Message::SaveAs => {
+                let text = self.content.text();
+                Task::perform(save_file(None, text), Message::FileSaved)
+            }
             Message::FileSaved(Ok(path)) => {
                 self.path = Some(path);
                 self.error = None;
@@ -255,10 +260,10 @@ impl Editor {
                     Message::QRCodeSaved,
                 )
             }
-            Message::QRCodeSaved(Ok(path)) => {
-                self.path = Some(path);
+            Message::QRCodeSaved(Ok(_path)) => {
+                // self.path = Some(path);
                 self.error = None;
-                self.is_dirty = false;
+                // self.is_dirty = false;
 
                 Task::none()
             }
@@ -865,6 +870,11 @@ impl Editor {
                 save_icon(),
                 "Save file".to_string(),
                 self.is_dirty.then_some(Message::Save)
+            ),
+            action(
+                save_icon(), // temporarily using Save icon for Save_As
+                "Save As...".to_string(),
+                Some(Message::SaveAs),
             ),
             action(
                 qrcode_open_icon(),

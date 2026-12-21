@@ -33,8 +33,13 @@ use rqrr;
 // Compression Function as optional step before encryption
 // -----------------------------------------------------------------------------
 
-const RAW: u8 = 0; // Format tag indicating that the payload is stored without compression.
-const ZSTD: u8 = 1; // Format tag indicating that the payload is compressed with Zstandard.
+const MIB: usize = 1024 * 1024;
+const MAX_PLAINTEXT_BYTES: usize = 256 * MIB; // for a local tool I choose a 256 MiB plaintext limit for an 8 GB RAM PC
+const MAX_PACKED_BYTES: usize = MAX_PLAINTEXT_BYTES + 1;
+
+// Format tag indicating that the payload is
+const RAW: u8 = 0;  // stored without compression.
+const ZSTD: u8 = 1; // compressed with Zstandard.
 
 /// Compresses `plaintext` when doing so reduces its size, then prefixes the
 /// payload with a one-byte format tag.
@@ -48,8 +53,14 @@ const ZSTD: u8 = 1; // Format tag indicating that the payload is compressed with
 /// The payload is either the original plaintext (`RAW`) or its Zstandard
 /// representation (`ZSTD`). Returns an I/O error if compression fails.
 pub fn pack_before_encrypt(plaintext: &[u8]) -> io::Result<Vec<u8>> {
-    let compressed = zstd::encode_all(plaintext, 3)?;
+    if plaintext.len() > MAX_PLAINTEXT_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "plaintext exceeds size limit",
+        ));
+    }
 
+    let compressed = zstd::encode_all(plaintext, 3)?;
     let (flag, payload) = if compressed.len() < plaintext.len() {
         (ZSTD, compressed)
     } else {
@@ -61,9 +72,6 @@ pub fn pack_before_encrypt(plaintext: &[u8]) -> io::Result<Vec<u8>> {
     packed.extend_from_slice(&payload);
     Ok(packed)
 }
-
-const MAX_PACKED_BYTES: usize = 64 * 1024; // Maximum size, in bytes, accepted for packed data before decompression.
-const MAX_PLAINTEXT_BYTES: usize = 1024 * 1024; // Maximum size, in bytes, accepted for the plaintext after unpacking.
 
 /// Validates and unpacks data produced by [`pack_before_encrypt`].
 ///
@@ -99,11 +107,12 @@ pub fn unpack_after_decrypt(packed: &[u8]) -> io::Result<Vec<u8>> {
 
         ZSTD => {
             let decoder = zstd::stream::read::Decoder::new(payload)?;
-
-            // Read at most one byte past the allowed size, so oversized output
-            // can be detected without collecting all of it.
             let mut limited = decoder.take((MAX_PLAINTEXT_BYTES + 1) as u64);
             let mut output = Vec::with_capacity(MAX_PLAINTEXT_BYTES.min(64 * 1024));
+            // Vec::with_capacity(...) is a small performance optimization.
+            // It reserves an initial 64 KiB so the vector may need fewer reallocations
+            // while filling. But Vec::new(); would be shorter to write.
+
             limited.read_to_end(&mut output)?;
 
             if output.len() > MAX_PLAINTEXT_BYTES {
