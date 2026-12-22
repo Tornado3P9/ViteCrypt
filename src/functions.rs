@@ -417,7 +417,7 @@ pub fn eye_icon<'a>(visible: bool) -> Element<'a, Message> {
 
 /// Returns the icon used for creating a new document.
 pub fn new_icon<'a>() -> Element<'a, Message> {
-    icon('\u{E802}')
+    icon('\u{E803}')
 }
 
 /// Returns the icon used for opening a document.
@@ -427,12 +427,12 @@ pub fn open_icon<'a>() -> Element<'a, Message> {
 
 /// Returns the icon used for saving a document.
 pub fn save_icon<'a>() -> Element<'a, Message> {
-    icon('\u{E803}')
+    icon('\u{E804}')
 }
 
 /// Returns the icon used for saving as a different document.
 pub fn save_as_icon<'a>() -> Element<'a, Message> {
-    icon('\u{E804}')
+    icon('\u{E802}')
 }
 
 /// Returns the icon used for opening/reading a QR code
@@ -457,7 +457,7 @@ pub fn paste_icon<'a>() -> Element<'a, Message> {
 
 /// Creates a text element using the application's icon font of size 18.
 fn icon<'a, Message>(codepoint: char) -> Element<'a, Message> {
-    const ICON_FONT: Font = Font::with_name("editor-icons");
+    const ICON_FONT: Font = Font::with_name("editor-icons-b");
 
     // text(codepoint).font(ICON_FONT).into() // 16 was default
     text(codepoint).font(ICON_FONT).size(18).into()
@@ -470,7 +470,7 @@ pub fn lupe_icon<'a>() -> Element<'a, Message> {
 
 /// Creates a text element using the application's icon font but using font size 16.
 fn icon_b<'a, Message>(codepoint: char) -> Element<'a, Message> {
-    const ICON_FONT: Font = Font::with_name("editor-icons");
+    const ICON_FONT: Font = Font::with_name("editor-icons-b");
 
     // text(codepoint).font(ICON_FONT).into() // 16 was default
     text(codepoint).font(ICON_FONT).size(16).into()

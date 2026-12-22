@@ -43,8 +43,8 @@ fn main() -> iced::Result {
             ..Default::default()
         })
         .default_font(iced::Font::MONOSPACE)
-        .font(include_bytes!("../fonts/editor-icons.ttf").as_slice())
-        // .font(include_bytes!("../fonts/editor-icons-b.ttf").as_slice()) // multiple fonts possible
+        // .font(include_bytes!("../fonts/editor-icons.ttf").as_slice())
+        .font(include_bytes!("../fonts/editor-icons-b.ttf").as_slice()) // multiple fonts possible
         .run()
 }
 
@@ -872,7 +872,7 @@ impl Editor {
                 self.is_dirty.then_some(Message::Save)
             ),
             action(
-                save_as_icon(), // temporarily using Save icon for Save_As
+                save_as_icon(),
                 "Save file as...".to_string(),
                 Some(Message::SaveAs),
             ),
