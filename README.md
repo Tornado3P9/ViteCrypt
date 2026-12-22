@@ -4,10 +4,9 @@
 > on Linux. It is not intended for professional or production use, and is not
 > recommended for sensitive data.
 
-A local desktop application for encrypting text, saving it as a PNG QR code,
-and decrypting text from QR codes. Built with 🦀 Rust and 🧊 iced 0.14.0.
+Built with 🦀 Rust and 🧊 iced 0.14.0.
 
-![screenshot0.png](Archive/screenshot0.png)
+![screenshot0.png](Archive/screenshot2.png)
 
 ## Features
 
