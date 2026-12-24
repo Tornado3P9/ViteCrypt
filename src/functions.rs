@@ -16,12 +16,12 @@ use iced::{Element, Font, Length, Padding};
 
 // Encryption
 use aes_gcm::{
+    aead::{Aead, KeyInit},
     Aes256Gcm, Key, Nonce,
-    aead::rand_core::RngCore,
-    aead::{Aead, KeyInit, OsRng},
 };
+use rand::{rngs::SysRng, TryRng, RngExt};
 use argon2::Argon2;
-use zeroize::Zeroize;
+use zeroize::Zeroizing; // use zeroize::Zeroize; for manually doing key_bytes.zeroize();
 
 // QR Code Generation
 use image::{ImageBuffer, Luma, imageops::FilterType};
@@ -144,7 +144,7 @@ pub fn unpack_after_decrypt(packed: &[u8]) -> io::Result<Vec<u8>> {
 /// provide resistance against both GPU-based and side-channel attacks.
 ///
 /// The returned key material should be cleared from memory after use.
-fn derive_key_argon2(password: &str, salt: &[u8]) -> Result<[u8; KEY_LEN], CryptoError> {
+fn derive_key_argon2(password: &str, salt: &[u8]) -> Result<Zeroizing<[u8; KEY_LEN]>, CryptoError> {
     if salt.len() != SALT_LEN {
         return Err(CryptoError::KdfError);
     }
@@ -160,9 +160,12 @@ fn derive_key_argon2(password: &str, salt: &[u8]) -> Result<[u8; KEY_LEN], Crypt
     let params = argon2::Params::new(65536, 3, 1, None).map_err(|_| CryptoError::KdfError)?;
     let argon2 = Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
 
-    let mut key: [u8; 32] = [0u8; KEY_LEN];
+    // Zeroized automatically when this value goes out of scope,
+    // including if hashing returns an error.
+    let mut key = Zeroizing::new([0u8; KEY_LEN]);
+
     argon2
-        .hash_password_into(password.as_bytes(), salt, &mut key)
+        .hash_password_into(password.as_bytes(), salt, &mut key[..])
         .map_err(|_| CryptoError::KdfError)?;
     Ok(key)
 }
@@ -177,26 +180,26 @@ fn derive_key_argon2(password: &str, salt: &[u8]) -> Result<[u8; KEY_LEN], Crypt
 ///
 /// The salt and nonce are stored with the ciphertext because they do not need
 /// to remain secret. AES-GCM provides confidentiality and integrity protection.
+/// The returned Zeroizing wrapper from derive_key_argon2() stays alive through encryption,
+/// then wipes the key when it goes out of scope.
 pub fn encrypt(password: &str, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError> {
     // Generate salt and nonce
-    let mut salt: [u8; 16] = [0u8; SALT_LEN];
-    let mut nonce_bytes: [u8; 12] = [0u8; NONCE_LEN];
-    let mut rng: OsRng = OsRng;
+    let mut salt = [0u8; SALT_LEN];
+    let mut nonce_bytes = [0u8; NONCE_LEN];
 
-    rng.fill_bytes(&mut salt);
-    rng.fill_bytes(&mut nonce_bytes);
-    // rng.try_fill_bytes(&mut salt).map_err(|e| CryptoError::IoError(e.to_string()))?;
-    // rng.try_fill_bytes(&mut nonce_bytes).map_err(|e| CryptoError::IoError(e.to_string()))?;
+    let mut rng = SysRng;
+    rng.try_fill_bytes(&mut salt).map_err(|_| CryptoError::KdfError)?;
+    rng.try_fill_bytes(&mut nonce_bytes).map_err(|_| CryptoError::KdfError)?;
 
     // Derive key
-    let key_bytes: [u8; 32] = derive_key_argon2(password, &salt)?;
-    let key = Key::<Aes256Gcm>::from_slice(&key_bytes);
-    let cipher = Aes256Gcm::new(key);
-    let nonce = Nonce::from_slice(&nonce_bytes);
+    let key_bytes = derive_key_argon2(password, &salt)?;
+    let key = Key::<Aes256Gcm>::try_from(&key_bytes[..]).map_err(|_| CryptoError::EncryptError)?;
+    let cipher = Aes256Gcm::new(&key);
+    let nonce = Nonce::try_from(&nonce_bytes[..]).map_err(|_| CryptoError::EncryptError)?;
 
     // Encrypt
-    let ct: Vec<u8> = cipher
-        .encrypt(nonce, plaintext)
+    let ct = cipher
+        .encrypt(&nonce, plaintext)
         .map_err(|_| CryptoError::EncryptError)?;
 
     // Construct blob: salt || nonce || ciphertext
@@ -207,10 +210,8 @@ pub fn encrypt(password: &str, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError>
 
     // Zero sensitive local stacks
     // Explicitly clear sensitive key material before returning
-    let mut key_bytes_owned: [u8; 32] = key_bytes;
-    key_bytes_owned.zeroize();
-    salt.zeroize();
-    nonce_bytes.zeroize();
+    // The `salt` and `nonce` are public values, so zeroizing them is not necessary for secrecy.
+    // `key_bytes` are already zeroized automatically; otherwise, you could call `key_bytes.zeroize()` manually.
 
     Ok(blob)
 }
@@ -220,6 +221,8 @@ pub fn encrypt(password: &str, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError>
 /// The input must contain at least a complete salt and nonce. Authentication
 /// failure, including an incorrect password or modified ciphertext, is reported
 /// as a decryption error.
+/// The returned Zeroizing wrapper from derive_key_argon2() stays alive through encryption,
+/// then wipes the key when it goes out of scope.
 pub fn decrypt(password: &str, blob: &[u8]) -> Result<Vec<u8>, CryptoError> {
     if blob.len() < SALT_LEN + NONCE_LEN {
         return Err(CryptoError::InvalidInput);
@@ -231,21 +234,15 @@ pub fn decrypt(password: &str, blob: &[u8]) -> Result<Vec<u8>, CryptoError> {
     let ct: &[u8] = &blob[SALT_LEN + NONCE_LEN..];
 
     // Recreate the encryption key using the stored salt.
-    let key_bytes: [u8; 32] = derive_key_argon2(password, salt)?;
-    let key = Key::<Aes256Gcm>::from_slice(&key_bytes);
-    let cipher = Aes256Gcm::new(key);
-    let nonce = Nonce::from_slice(nonce_bytes);
+    let key_bytes = derive_key_argon2(password, salt)?;
+    let key = Key::<Aes256Gcm>::try_from(&key_bytes[..]).map_err(|_| CryptoError::EncryptError)?;
+    let cipher = Aes256Gcm::new(&key);
+    let nonce = Nonce::try_from(&nonce_bytes[..]).map_err(|_| CryptoError::EncryptError)?;
 
     // Decryption also verifies the AES-GCM authentication tag.
-    let plaintext: Vec<u8> = cipher
-        .decrypt(nonce, ct)
-        .map_err(|_| CryptoError::DecryptError)?;
-
-    // Clear the temporary key buffer before returning the plaintext.
-    let mut key_bytes_owned: [u8; 32] = key_bytes;
-    key_bytes_owned.zeroize();
-
-    Ok(plaintext)
+    cipher
+        .decrypt(&nonce, ct)
+        .map_err(|_| CryptoError::DecryptError)
 }
 
 // -----------------------------------------------------------------------------
@@ -736,20 +733,36 @@ pub fn create_alphabet(
 }
 
 /// Selects a random character from the supplied character set.
+// fn get_random_char(charset: &[u8]) -> char {
+//     let mut rng: OsRng = OsRng;
+//     let idx: usize = rng.next_u32() as usize % charset.len();
+//     charset[idx] as char
+// }
+// fn get_random_char(charset: &[u8]) -> Option<char> {
+//     let &byte = charset.get(rand::rng().random_range(0..charset.len()))?;
+//     Some(byte as char)
+// }
 fn get_random_char(charset: &[u8]) -> char {
-    let mut rng: OsRng = OsRng;
-    let idx: usize = rng.next_u32() as usize % charset.len();
+    let mut rng = rand::rng();
+    let idx = rng.random_range(0..charset.len());
     charset[idx] as char
 }
+// charset[idx] as char is only appropriate when each byte is an ASCII character,
+// but that's exactly what create_alphabet() does.
 
 /// Generates a random password with the requested length and character set.
-pub fn gen_random_pass(len: i32, charset: &[u8]) -> String {
-    let pass: String = (0..len).map(|_| get_random_char(&charset)).collect();
-
-    pass
+// In Rust, 0..len is empty when len <= 0. In that case, the function passed to .map(...) is never called,
+// so get_random_char is never executed. collect() therefore collects no characters and returns an empty string ("").
+// That's why no panic occurs, but that's not a clean solution.
+// Also in main.rs gen_random_pass is never executed in the first place, if no option was selected (String length zero).
+pub fn gen_random_pass(len: usize, charset: &[u8]) -> String {
+    if charset.is_empty() {
+        return String::new(); // Or use None, but that's not necessary anyway
+    }
+    (0..len).map(|_| get_random_char(charset)).collect()
 }
 
-// Load embedded wordlist (one word per line, empty lines are ignored)
+/// Loads embedded wordlist (one word per line, empty lines are ignored)
 pub fn load_wordlist() -> Vec<&'static str> {
     include_str!("wordlist.txt")
         .lines()
@@ -763,29 +776,51 @@ pub fn load_wordlist() -> Vec<&'static str> {
 ///
 /// Rejection sampling is used to avoid modulo bias when converting random
 /// values into word-list indices.
+// --
+// pub fn generate_passphrase(wordlist: &[&str], n_words: usize) -> String {
+//     let mut rng: OsRng = OsRng; // from aes_gcm::aead
+//     let wl_len: usize = wordlist.len();
+//     let mut words: Vec<&str> = Vec::with_capacity(n_words);
+//
+//     for _ in 0..n_words {
+//         // generate a uniform index in 0..wl_len using rejection sampling to avoid bias
+//         let idx: usize;
+//         let range: u128 = wl_len as u128;
+//         let max: u128 = u128::from(u128::MAX) - (u128::from(u128::MAX) % range);
+//         loop {
+//             // fill 16 bytes and interpret as u128
+//             let mut buf: [u8; 16] = [0u8; 16];
+//             rng.fill_bytes(&mut buf);
+//             let v: u128 = u128::from_le_bytes(buf);
+//             if v < max {
+//                 idx = (v % range) as usize;
+//                 break;
+//             }
+//         }
+//         words.push(wordlist[idx]);
+//     }
+//
+//     words.join(" ")
+// }
+// --
 pub fn generate_passphrase(wordlist: &[&str], n_words: usize) -> String {
-    let mut rng: OsRng = OsRng; // from aes_gcm::aead
-    let wl_len: usize = wordlist.len();
-    let mut words: Vec<&str> = Vec::with_capacity(n_words);
-
-    for _ in 0..n_words {
-        // generate a uniform index in 0..wl_len using rejection sampling to avoid bias
-        let idx: usize;
-        let range: u128 = wl_len as u128;
-        let max: u128 = u128::from(u128::MAX) - (u128::from(u128::MAX) % range);
-        loop {
-            // fill 16 bytes and interpret as u128
-            let mut buf: [u8; 16] = [0u8; 16];
-            rng.fill_bytes(&mut buf);
-            let v: u128 = u128::from_le_bytes(buf);
-            if v < max {
-                idx = (v % range) as usize;
-                break;
-            }
-        }
-        words.push(wordlist[idx]);
+    if n_words == 0 {
+        // should be obsolete as the UI slider range is 5 to 30, but hey
+        // return Some(String::new()); // if using enum `Option<String>`
+        return String::new();
+    }
+    if wordlist.is_empty() {
+        // should be obsolete as build.rs enforces word_count to be at least MIN_WORDS
+        // return None; // if using enum `Option<String>`
+        return String::new();
     }
 
+    let mut rng = rand::rng();
+    let words: Vec<&str> = (0..n_words)
+        .map(|_| wordlist[rng.random_range(0..wordlist.len())])
+        .collect();
+
+    // Some(words.join(" ")) // if using enum `Option<String>`
     words.join(" ")
 }
 

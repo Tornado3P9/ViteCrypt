@@ -509,9 +509,12 @@ impl Editor {
                 }
 
                 if self.a || self.b || self.c || self.d {
-                    let new_alphabet: String = create_alphabet(self.a, self.b, self.c, self.d);
-                    self.temp_passphrase =
-                        gen_random_pass(self.pass_slider_value, &new_alphabet.into_bytes());
+                    if let Ok(len) = usize::try_from(self.pass_slider_value) {
+                        let alphabet = create_alphabet(self.a, self.b, self.c, self.d);
+                        self.temp_passphrase =
+                            gen_random_pass(len, &alphabet.into_bytes());
+                        // optionally, if None, clean passphrase and log error
+                    }
                 }
 
                 Task::none()
@@ -522,10 +525,14 @@ impl Editor {
                     self.mnemonic_button = true;
                 }
 
+                // For wordlist see build.rs
                 let wordlist: Vec<&str> = load_wordlist();
 
-                self.temp_passphrase =
-                    generate_passphrase(&wordlist, self.mnemonic_slider_value as usize);
+                if let Ok(slider_value) = usize::try_from(self.mnemonic_slider_value) {
+                    self.temp_passphrase =
+                        generate_passphrase(&wordlist, slider_value);
+                    // optionally, if None, clean passphrase and log error
+                }
 
                 Task::none()
             }
